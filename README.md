@@ -5,11 +5,11 @@ This folder contains a Google Sheets + Apps Script MVP for the job tracker descr
 ## What It Does
 
 - Creates a job application tracker sheet with useful columns and status dropdowns.
-- Creates a dashboard sheet with application stats, applied-today count, status/source breakdowns, applications by date, and an outcome flow graphic.
+- Creates a dashboard sheet with KPI cards, status/source/date breakdowns, recent applications, and an outcome flow graphic.
 - Adds a `Job Tracker` menu to Google Sheets.
 - Parses a selected job posting URL into company, role, location, and source.
 - Can automatically parse new links when they are pasted into the `Posting Link` column.
-- Shows `Parsing...` across the row's output cells while a posting is being fetched and analyzed.
+- Deletes the row when the `Posting Link` cell is emptied.
 - Reopens the spreadsheet on the `Applications` tab at the last application row you selected.
 - Adds quick filters for applications from today, this week, last week, and last month.
 - Adds a clear-all filter action for quickly resetting the tracker view.
@@ -56,11 +56,12 @@ https://platform.openai.com/docs/guides/text-generation
 ## Daily Use
 
 1. Paste a job posting URL into the `Posting Link` column.
-2. If auto-parse is installed, the tracker shows `Parsing...` across the row's output cells, then fills company, role, location, apply date, and status automatically.
-3. If auto-parse is not installed, select that row and choose `Job Tracker` > `Parse selected job link`.
-4. Use `Job Tracker` > `Mark stale applications as no response` to flag old applications without updates.
-5. Use the `Job Tracker` date-filter options to review recent applications.
-6. Use `Job Tracker` > `Clear all filters` to reset the tracker view.
+2. If auto-parse is installed, the tracker starts after the cell edit is committed, then fills company, role, location, apply date, and status automatically.
+3. To remove an application row, clear its `Posting Link`; the tracker will delete that row.
+4. If auto-parse is not installed, select that row and choose `Job Tracker` > `Parse selected job link`.
+5. Use `Job Tracker` > `Mark stale applications as no response` to flag old applications without updates.
+6. Use the `Job Tracker` date-filter options to review recent applications.
+7. Use `Job Tracker` > `Clear all filters` to reset the tracker view.
 
 ## Simple Mode
 

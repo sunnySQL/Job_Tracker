@@ -35,19 +35,6 @@ const HEADERS = [
   'Notes'
 ];
 
-const PARSING_INDICATOR_HEADERS = [
-  'Company',
-  'Role',
-  'Location',
-  'Apply Date',
-  'Status',
-  'Last Status Update',
-  'Source',
-  'Confidence',
-  'Needs Review',
-  'Notes'
-];
-
 const PROCESSED_EMAIL_HEADERS = [
   'Message ID',
   'Thread ID',
@@ -483,63 +470,145 @@ function setupDashboardSheet(ss) {
   const reviewColumn = columnLetter(columnIndex('Needs Review'));
   const applyDateColumn = columnLetter(columnIndex('Apply Date'));
   const linkColumn = columnLetter(columnIndex('Posting Link'));
+  const locationColumn = columnLetter(columnIndex('Location'));
   const app = `${CONFIG.sheetName}!`;
+  const total = `COUNTA(${app}${linkColumn}2:${linkColumn})`;
+  const active = [
+    statusCountFormula(app, statusColumn, 'Assessment'),
+    statusCountFormula(app, statusColumn, 'Recruiter Screen'),
+    statusCountFormula(app, statusColumn, 'Interview'),
+    statusCountFormula(app, statusColumn, 'Final Round')
+  ].join('+');
+  const rejected = statusCountFormula(app, statusColumn, 'Rejected');
+  const withdrawn = statusCountFormula(app, statusColumn, 'Withdrawn');
+  const offer = statusCountFormula(app, statusColumn, 'Offer');
+  const noResponse = statusCountFormula(app, statusColumn, 'No Response');
+  const needsReview = `COUNTIF(${app}${reviewColumn}2:${reviewColumn},"Yes")`;
+  const responded = [active, rejected, withdrawn, offer].join('+');
 
   dashboard.getRange(1, 1, dashboard.getMaxRows(), dashboard.getMaxColumns()).breakApart();
   dashboard.clear();
-  dashboard.getRange('A1:D1').merge().setValue('Job Search Dashboard');
-  dashboard.getRange('A1:D1')
+  dashboard.setHiddenGridlines(true);
+  dashboard.setFrozenRows(1);
+
+  dashboard.getRange('A1:L1').merge().setValue('Job Search Dashboard');
+  dashboard.getRange('A1:L1')
     .setBackground('#263238')
     .setFontColor('#ffffff')
     .setFontWeight('bold')
-    .setFontSize(16);
+    .setFontSize(16)
+    .setHorizontalAlignment('left')
+    .setVerticalAlignment('middle');
+  dashboard.setRowHeight(1, 38);
+  dashboard.getRange('A2:L2').merge().setFormula('="Updated " & TEXT(NOW(),"mmm d, yyyy h:mm AM/PM")');
+  dashboard.getRange('A2:L2')
+    .setFontColor('#607d8b')
+    .setFontSize(10)
+    .setHorizontalAlignment('left');
 
-  const metrics = [
-    ['Total applications', `=COUNTA(${app}${linkColumn}2:${linkColumn})`],
-    ['Applied today', `=COUNTIFS(${app}${applyDateColumn}2:${applyDateColumn},">="&TODAY(),${app}${applyDateColumn}2:${applyDateColumn},"<"&TODAY()+1,${app}${linkColumn}2:${linkColumn},"<>")`],
-    ['Active pipeline', `=COUNTIF(${app}${statusColumn}2:${statusColumn},"Assessment")+COUNTIF(${app}${statusColumn}2:${statusColumn},"Recruiter Screen")+COUNTIF(${app}${statusColumn}2:${statusColumn},"Interview")+COUNTIF(${app}${statusColumn}2:${statusColumn},"Final Round")`],
-    ['Needs review', `=COUNTIF(${app}${reviewColumn}2:${reviewColumn},"Yes")`],
-    ['Applied this week', `=COUNTIFS(${app}${applyDateColumn}2:${applyDateColumn},">="&TODAY()-7,${app}${linkColumn}2:${linkColumn},"<>")`],
-    ['Offers', `=COUNTIF(${app}${statusColumn}2:${statusColumn},"Offer")`],
-    ['Rejected', `=COUNTIF(${app}${statusColumn}2:${statusColumn},"Rejected")`],
-    ['No response', `=COUNTIF(${app}${statusColumn}2:${statusColumn},"No Response")`],
-    ['Response rate', `=IFERROR((COUNTIF(${app}${statusColumn}2:${statusColumn},"Assessment")+COUNTIF(${app}${statusColumn}2:${statusColumn},"Recruiter Screen")+COUNTIF(${app}${statusColumn}2:${statusColumn},"Interview")+COUNTIF(${app}${statusColumn}2:${statusColumn},"Final Round")+COUNTIF(${app}${statusColumn}2:${statusColumn},"Offer"))/COUNTA(${app}${linkColumn}2:${linkColumn}),0)`],
-    ['Rejection rate', `=IFERROR(COUNTIF(${app}${statusColumn}2:${statusColumn},"Rejected")/COUNTA(${app}${linkColumn}2:${linkColumn}),0)`]
-  ];
-
-  dashboard.getRange(3, 1, metrics.length, 2).setValues(metrics);
-  dashboard.getRange('A3:A12').setFontWeight('bold');
-  dashboard.getRange('B3:B10').setNumberFormat('0');
-  dashboard.getRange('B11:B12').setNumberFormat('0%');
+  setDashboardSectionHeader(dashboard, 'A3:L3', 'Snapshot');
+  setKpiCard(dashboard, 'A4:C6', 'Total Applications', total, '0', '#eef3f7', '#263238');
+  setKpiCard(dashboard, 'D4:F6', 'Applied Today', `COUNTIFS(${app}${applyDateColumn}2:${applyDateColumn},">="&TODAY(),${app}${applyDateColumn}2:${applyDateColumn},"<"&TODAY()+1,${app}${linkColumn}2:${linkColumn},"<>")`, '0', '#e8f5e9', '#1b5e20');
+  setKpiCard(dashboard, 'G4:I6', 'This Week', `COUNTIFS(${app}${applyDateColumn}2:${applyDateColumn},">="&TODAY()-WEEKDAY(TODAY())+1,${app}${applyDateColumn}2:${applyDateColumn},"<"&TODAY()+1,${app}${linkColumn}2:${linkColumn},"<>")`, '0', '#e3f2fd', '#0d47a1');
+  setKpiCard(dashboard, 'J4:L6', 'Active Pipeline', active, '0', '#e0f2f1', '#004d40');
+  setKpiCard(dashboard, 'A8:C10', 'Needs Review', needsReview, '0', '#fff8e1', '#ff6f00');
+  setKpiCard(dashboard, 'D8:F10', 'Response Rate', `IFERROR((${responded})/${total},0)`, '0%', '#ede7f6', '#4527a0');
+  setKpiCard(dashboard, 'G8:I10', 'Rejected', rejected, '0', '#ffebee', '#b71c1c');
+  setKpiCard(dashboard, 'J8:L10', 'No Response', noResponse, '0', '#f3e5f5', '#4a148c');
 
   const statusRows = STATUSES.map(status => [status, `=COUNTIF(${app}${statusColumn}2:${statusColumn},"${status}")`]);
-  dashboard.getRange('D3:E3').setValues([['Status', 'Count']]);
-  dashboard.getRange(4, 4, statusRows.length, 2).setValues(statusRows);
+  setDashboardSectionHeader(dashboard, 'A12:C12', 'Status Breakdown');
+  dashboard.getRange('A13:C13').setValues([['Status', 'Count', 'Share']]);
+  dashboard.getRange(14, 1, statusRows.length, 2).setValues(statusRows);
+  dashboard.getRange(14, 3, statusRows.length, 1)
+    .setFormulas(statusRows.map((_, index) => [`=IFERROR(B${14 + index}/${total},0)`]));
+  formatDashboardTable(dashboard, 'A13:C24');
 
-  dashboard.getRange('G3:H3').setValues([['Source', 'Count']]);
-  dashboard.getRange('G4').setFormula(`=QUERY(${app}${sourceColumn}2:${sourceColumn},"select ${sourceColumn}, count(${sourceColumn}) where ${sourceColumn} is not null group by ${sourceColumn} label ${sourceColumn} 'Source', count(${sourceColumn}) 'Count'",0)`);
+  setDashboardSectionHeader(dashboard, 'E12:F12', 'Source Breakdown');
+  dashboard.getRange('E13:F13').setValues([['Source', 'Count']]);
+  dashboard.getRange('E14').setFormula(`=IFERROR(LET(s,FILTER(${app}${sourceColumn}2:${sourceColumn},${app}${sourceColumn}2:${sourceColumn}<>""),SORT({UNIQUE(s),COUNTIF(s,UNIQUE(s))},2,FALSE)),"")`);
+  formatDashboardTable(dashboard, 'E13:F24');
 
-  dashboard.getRange('J3:K3').setValues([['Apply Date', 'Applications']]);
-  dashboard.getRange('J4').setFormula(`=QUERY({ARRAYFORMULA(IF(${app}${applyDateColumn}2:${applyDateColumn}="",,INT(${app}${applyDateColumn}2:${applyDateColumn}))),${app}${linkColumn}2:${linkColumn}},"select Col1, count(Col2) where Col1 is not null group by Col1 order by Col1 desc label Col1 'Apply Date', count(Col2) 'Applications'",0)`);
+  setDashboardSectionHeader(dashboard, 'I12:J12', 'Applications By Date');
+  dashboard.getRange('I13:J13').setValues([['Apply Date', 'Applications']]);
+  dashboard.getRange('I14').setFormula(`=IFERROR(LET(d,ARRAYFORMULA(INT(FILTER(${app}${applyDateColumn}2:${applyDateColumn},${app}${applyDateColumn}2:${applyDateColumn}<>""))),SORT({UNIQUE(d),COUNTIF(d,UNIQUE(d))},1,FALSE)),"")`);
+  formatDashboardTable(dashboard, 'I13:J24');
 
-  dashboard.getRange('A15:E15').merge().setValue('Recent Applications');
-  dashboard.getRange('A16:E16').setValues([['Date', 'Company', 'Role', 'Status', 'Needs Review']]);
-  dashboard.getRange('A17').setFormula(`=QUERY({ARRAYFORMULA(IF(${app}${applyDateColumn}2:${applyDateColumn}="",,INT(${app}${applyDateColumn}2:${applyDateColumn}))),${app}A2:B,${app}${statusColumn}2:${statusColumn},${app}${reviewColumn}2:${reviewColumn}},"select Col1, Col2, Col3, Col4, Col5 where Col2 is not null order by Col1 desc limit 10",0)`);
+  setDashboardSectionHeader(dashboard, 'A27:F27', 'Recent Applications');
+  dashboard.getRange('A28:F28').setValues([['Date', 'Company', 'Role', 'Location', 'Status', 'Review']]);
+  dashboard.getRange('A29').setFormula(`=IFERROR(ARRAY_CONSTRAIN(SORT(FILTER({ARRAYFORMULA(IF(${app}${applyDateColumn}2:${applyDateColumn}="",,INT(${app}${applyDateColumn}2:${applyDateColumn}))),${app}A2:B,${app}${locationColumn}2:${locationColumn},${app}${statusColumn}2:${statusColumn},${app}${reviewColumn}2:${reviewColumn}},${app}A2:A<>""),1,FALSE),10,6),"")`);
+  formatDashboardTable(dashboard, 'A28:F39');
 
   setupPipelineFlowGraphic(dashboard, app, statusColumn, linkColumn, reviewColumn);
 
-  dashboard.getRange('D3:E3').setFontWeight('bold').setBackground('#eceff1');
-  dashboard.getRange('G3:H3').setFontWeight('bold').setBackground('#eceff1');
-  dashboard.getRange('J3:K3').setFontWeight('bold').setBackground('#eceff1');
-  dashboard.getRange('A15:E16').setFontWeight('bold').setBackground('#eceff1');
-  dashboard.getRange('A3:B12').setBackground('#f8fafb');
-  dashboard.getRange('A3:B12').setBorder(true, true, true, true, true, true, '#cfd8dc', SpreadsheetApp.BorderStyle.SOLID);
-  dashboard.getRange('A17:A26').setNumberFormat('mmm d, yyyy');
-  dashboard.getRange('J4:J').setNumberFormat('mmm d, yyyy');
-  dashboard.setFrozenRows(1);
-  dashboard.setColumnWidths(1, 11, 150);
-  dashboard.setColumnWidth(3, 28);
-  dashboard.getRange('A:K').setVerticalAlignment('middle');
+  dashboard.getRange('A14:A24').setHorizontalAlignment('left');
+  dashboard.getRange('B14:B24').setNumberFormat('0');
+  dashboard.getRange('C14:C24').setNumberFormat('0%');
+  dashboard.getRange('F14:F24').setNumberFormat('0');
+  dashboard.getRange('I14:I24').setNumberFormat('mmm d, yyyy');
+  dashboard.getRange('J14:J24').setNumberFormat('0');
+  dashboard.getRange('A29:A39').setNumberFormat('mmm d, yyyy');
+  dashboard.getRange('A:L')
+    .setVerticalAlignment('middle')
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+  dashboard.getRange('A4:L10').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+  dashboard.getRange('C29:D39').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+  dashboard.setColumnWidth(1, 105);
+  dashboard.setColumnWidth(2, 170);
+  dashboard.setColumnWidth(3, 240);
+  dashboard.setColumnWidth(4, 145);
+  dashboard.setColumnWidth(5, 150);
+  dashboard.setColumnWidth(6, 95);
+  dashboard.setColumnWidth(7, 24);
+  dashboard.setColumnWidth(8, 24);
+  dashboard.setColumnWidth(9, 125);
+  dashboard.setColumnWidth(10, 115);
+  dashboard.setColumnWidth(11, 125);
+  dashboard.setColumnWidth(12, 115);
+  dashboard.setRowHeights(4, 3, 34);
+  dashboard.setRowHeights(8, 3, 34);
+  dashboard.setRowHeights(29, 11, 34);
+}
+
+function setDashboardSectionHeader(sheet, rangeA1, label) {
+  const range = sheet.getRange(rangeA1);
+  range.merge();
+  range
+    .setValue(label)
+    .setBackground('#eceff1')
+    .setFontColor('#263238')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('left')
+    .setVerticalAlignment('middle');
+}
+
+function setKpiCard(sheet, rangeA1, label, formula, numberFormat, background, fontColor) {
+  const range = sheet.getRange(rangeA1);
+  range.merge();
+  range.setFormula(`="${label}"&CHAR(10)&TEXT(${formula},"${numberFormat}")`);
+  range
+    .setBackground(background)
+    .setFontColor(fontColor)
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle')
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP)
+    .setBorder(true, true, true, true, true, true, '#ffffff', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+}
+
+function formatDashboardTable(sheet, rangeA1) {
+  const range = sheet.getRange(rangeA1);
+  const header = sheet.getRange(range.getRow(), range.getColumn(), 1, range.getNumColumns());
+
+  header
+    .setBackground('#f8fafb')
+    .setFontColor('#37474f')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('left');
+
+  range
+    .setBorder(true, true, true, true, true, true, '#e0e6ea', SpreadsheetApp.BorderStyle.SOLID)
+    .setVerticalAlignment('middle');
 }
 
 function setupPipelineFlowGraphic(dashboard, app, statusColumn, linkColumn, reviewColumn) {
@@ -558,28 +627,25 @@ function setupPipelineFlowGraphic(dashboard, app, statusColumn, linkColumn, revi
   ].join('+');
   const responded = [active, rejected, withdrawn, offer].join('+');
 
-  dashboard.getRange('A29:K29').merge().setValue('Application Outcome Flow');
-  dashboard.getRange('A29:K29').setFontWeight('bold').setBackground('#eceff1');
-  dashboard.getRange('A30:K43').breakApart().clearContent().clearFormat();
+  setDashboardSectionHeader(dashboard, 'I27:L27', 'Outcome Flow');
+  dashboard.getRange('I28:L42').breakApart().clearContent().clearFormat();
 
-  setFlowNode(dashboard, 'E31:G32', 'Applied Total', total, total, '#263238', '#ffffff');
-  setFlowConnector(dashboard, 'E34:G34', 'splits into current outcomes');
-  setFlowNode(dashboard, 'A36:C37', 'Still Waiting', waiting, total, '#e3f2fd', '#0d47a1');
-  setFlowNode(dashboard, 'D36:F37', 'No Response', noResponse, total, '#f3e5f5', '#4a148c');
-  setFlowNode(dashboard, 'G36:I37', 'Needs Review', needsReview, total, '#fff8e1', '#ff6f00');
-  setFlowNode(dashboard, 'J36:K37', 'Responded', responded, total, '#e8f5e9', '#1b5e20');
+  setFlowNode(dashboard, 'I29:L30', 'Applied Total', total, total, '#263238', '#ffffff');
+  setFlowConnector(dashboard, 'I31:L31', 'current state');
+  setFlowNode(dashboard, 'I32:J33', 'Waiting', waiting, total, '#e3f2fd', '#0d47a1');
+  setFlowNode(dashboard, 'K32:L33', 'Active Pipeline', active, total, '#e0f2f1', '#004d40');
+  setFlowNode(dashboard, 'I35:J36', 'No Response', noResponse, total, '#f3e5f5', '#4a148c');
+  setFlowNode(dashboard, 'K35:L36', 'Needs Review', needsReview, total, '#fff8e1', '#ff6f00');
+  setFlowNode(dashboard, 'I38:J39', 'Rejected', rejected, total, '#ffebee', '#b71c1c');
+  setFlowNode(dashboard, 'K38:L39', 'Offer', offer, total, '#dcedc8', '#33691e');
+  setFlowNode(dashboard, 'I41:J42', 'Withdrawn', withdrawn, total, '#f5f5f5', '#616161');
+  setFlowNode(dashboard, 'K41:L42', 'Responded', responded, total, '#e8f5e9', '#1b5e20');
 
-  setFlowConnector(dashboard, 'J39:K39', 'responded breaks down');
-  setFlowNode(dashboard, 'A41:C42', 'Rejected', rejected, total, '#ffebee', '#b71c1c');
-  setFlowNode(dashboard, 'D41:F42', 'Active Pipeline', active, total, '#e0f2f1', '#004d40');
-  setFlowNode(dashboard, 'G41:I42', 'Withdrawn', withdrawn, total, '#f5f5f5', '#616161');
-  setFlowNode(dashboard, 'J41:K42', 'Offer', offer, total, '#dcedc8', '#33691e');
-
-  dashboard.getRange('A31:K42')
+  dashboard.getRange('I29:L42')
     .setHorizontalAlignment('center')
     .setVerticalAlignment('middle')
     .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
-  dashboard.setRowHeights(31, 12, 32);
+  dashboard.setRowHeights(29, 14, 31);
 }
 
 function statusCountFormula(app, statusColumn, status) {
@@ -650,6 +716,10 @@ function handleJobTrackerEdit(event) {
   if (range.getColumn() !== columnIndex('Posting Link')) return;
 
   const url = String(range.getValue()).trim();
+  if (!url) {
+    deleteApplicationRow(sheet, range.getRow());
+    return;
+  }
   if (!/^https?:\/\//i.test(url)) return;
 
   const lock = LockService.getDocumentLock();
@@ -685,7 +755,7 @@ function installAutoParseTrigger() {
     .onEdit()
     .create();
 
-  SpreadsheetApp.getUi().alert('Auto-parse is installed. New links pasted into Posting Link will parse automatically, and manual status changes will be logged.');
+  SpreadsheetApp.getUi().alert('Auto-parse is installed. New links pasted into Posting Link will parse automatically after the cell edit is committed, and manual status changes will be logged.');
 }
 
 function removeAutoParseTrigger(showAlert) {
@@ -702,13 +772,16 @@ function parseJobLinkRow(sheet, row, url) {
   rememberApplicationsPosition(row, columnIndex('Posting Link'));
   const previousStatus = currentStatus(sheet, row);
   const existingApplyDate = sheet.getRange(row, columnIndex('Apply Date')).getValue();
-  const parsingState = showParsingIndicator(sheet, row);
+  const existingNotes = sheet.getRange(row, columnIndex('Notes')).getValue();
+  const progress = () => {};
 
   try {
-    const page = fetchJobPostingPage(url);
-    const extraction = extractJobPosting(url, page);
+    progress(15, 'Fetching job page');
+    const page = fetchJobPostingPage(url, progress);
+    progress(60, 'Extracting company, role, and location');
+    const extraction = extractJobPosting(url, page, progress);
+    progress(95, 'Writing results');
     const now = new Date();
-    const existingNotes = parsingState.valuesByHeader.Notes || '';
 
     updateRow(sheet, row, {
       Company: cleanCompanyName(extraction.company) || '',
@@ -719,12 +792,11 @@ function parseJobLinkRow(sheet, row, url) {
       Status: 'Applied',
       'Last Status Update': now,
       Source: sourceForPostingLink(url, extraction.source),
+      'Email Thread Link': '',
       Confidence: extraction.confidence || 0.3,
       'Needs Review': extraction.needsReview ? 'Yes' : 'No',
       Notes: mergeNoteValue(existingNotes, extraction.notes || '')
     });
-
-    clearParsingIndicator(sheet, row, parsingState);
 
     logStatusHistoryIfChanged(sheet, row, previousStatus, 'Applied', {
       source: 'Job Link Parse',
@@ -733,87 +805,23 @@ function parseJobLinkRow(sheet, row, url) {
       emailThreadLink: ''
     });
   } catch (error) {
-    showParseErrorIndicator(sheet, row, parsingState, error);
+    showParseErrorIndicator(sheet, row, existingNotes, error);
     throw error;
   }
 }
 
-function showParsingIndicator(sheet, row) {
-  const linkRange = sheet.getRange(row, columnIndex('Posting Link'));
-  const cells = PARSING_INDICATOR_HEADERS.map(header => {
-    const range = sheet.getRange(row, columnIndex(header));
-    return {
-      header: header,
-      value: range.getValue(),
-      background: range.getBackground(),
-      fontColor: range.getFontColor(),
-      fontWeight: range.getFontWeight(),
-      numberFormat: range.getNumberFormat()
-    };
-  });
-  const state = {
-    cells: cells,
-    valuesByHeader: {},
-    linkBackground: linkRange.getBackground()
-  };
-
-  cells.forEach(cell => {
-    state.valuesByHeader[cell.header] = cell.value;
-    sheet.getRange(row, columnIndex(cell.header))
-      .setValue('Parsing...')
-      .setBackground('#fff8e1')
-      .setFontColor('#ff6f00')
-      .setFontWeight('bold');
-  });
-  linkRange.setBackground('#fff8e1');
-  SpreadsheetApp.flush();
-
-  return state;
-}
-
-function clearParsingIndicator(sheet, row, state) {
-  const linkRange = sheet.getRange(row, columnIndex('Posting Link'));
-
-  restoreParsingIndicatorStyles(sheet, row, state);
-  linkRange.setBackground(state.linkBackground);
-}
-
-function showParseErrorIndicator(sheet, row, state, error) {
-  restoreParsingIndicatorValues(sheet, row, state);
+function showParseErrorIndicator(sheet, row, existingNotes, error) {
   const sourceRange = sheet.getRange(row, columnIndex('Source'));
-  const linkRange = sheet.getRange(row, columnIndex('Posting Link'));
 
   sourceRange
     .setValue('Parse failed')
     .setBackground('#ffebee')
     .setFontColor('#b71c1c')
     .setFontWeight('bold');
-  linkRange.setBackground(state.linkBackground);
   sheet.getRange(row, columnIndex('Notes')).setValue(
-    mergeNoteValue(state.valuesByHeader.Notes || '', `Parse failed: ${shortErrorMessage(error)}`)
+    mergeNoteValue(existingNotes, `Parse failed: ${shortErrorMessage(error)}`)
   );
   SpreadsheetApp.flush();
-}
-
-function restoreParsingIndicatorStyles(sheet, row, state) {
-  state.cells.forEach(cell => {
-    sheet.getRange(row, columnIndex(cell.header))
-      .setNumberFormat(cell.numberFormat)
-      .setBackground(cell.background)
-      .setFontColor(cell.fontColor)
-      .setFontWeight(cell.fontWeight);
-  });
-}
-
-function restoreParsingIndicatorValues(sheet, row, state) {
-  state.cells.forEach(cell => {
-    sheet.getRange(row, columnIndex(cell.header))
-      .setValue(cell.value)
-      .setNumberFormat(cell.numberFormat)
-      .setBackground(cell.background)
-      .setFontColor(cell.fontColor)
-      .setFontWeight(cell.fontWeight);
-  });
 }
 
 function scanGmailNow() {
@@ -1662,10 +1670,11 @@ function dateFormulaLiteral(date) {
   return `DATE(${date.getFullYear()},${date.getMonth() + 1},${date.getDate()})`;
 }
 
-function extractJobPosting(url, page) {
+function extractJobPosting(url, page, progress) {
   const metadata = page.metadata || {};
   const directExtraction = metadata.sourceExtraction;
   if (directExtraction && directExtraction.company && directExtraction.role && directExtraction.confidence >= 0.9) {
+    if (progress) progress(90, 'Using structured job data');
     return Object.assign({}, directExtraction, {
       company: normalizeExtractedCompany(url, directExtraction.company)
     });
@@ -1685,9 +1694,11 @@ function extractJobPosting(url, page) {
     `Page text:\n${page.text.slice(0, 12000)}`
   ].join('\n\n');
 
+  if (progress) progress(75, 'Asking AI for uncertain fields');
   const ai = callOpenAIJson(prompt, jobPostingSchema());
   const fallback = fallbackJobExtraction(url, page);
   if (ai) {
+    if (progress) progress(88, 'Checking extracted data');
     const company = normalizeExtractedCompany(url, ai.company || fallback.company);
     return {
       company: company,
@@ -1700,6 +1711,7 @@ function extractJobPosting(url, page) {
     };
   }
 
+  if (progress) progress(88, 'Using local fallback parser');
   return fallback;
 }
 
@@ -1841,7 +1853,8 @@ function openAIVerificationSchema() {
   };
 }
 
-function fetchJobPostingPage(url) {
+function fetchJobPostingPage(url, progress) {
+  if (progress) progress(20, 'Waiting for job page');
   const response = UrlFetchApp.fetch(url, {
     followRedirects: true,
     muteHttpExceptions: true,
@@ -1852,22 +1865,27 @@ function fetchJobPostingPage(url) {
   if (code >= 400) throw new Error(`Could not fetch job posting. HTTP ${code}`);
 
   const html = response.getContentText();
+  if (progress) progress(35, 'Reading page metadata');
   const metadata = extractPageMetadata(html);
+  if (progress) progress(45, 'Checking job board data');
   const workdayData = fetchWorkdayJobData(url, html, metadata);
   if (workdayData.company || workdayData.role) {
     metadata.jobPosting = Object.assign({}, metadata.jobPosting || {}, workdayData);
     metadata.sourceExtraction = workdayData;
   }
+  if (progress) progress(50, 'Checking source-specific data');
   const hibobData = fetchHibobJobData(url, response);
   if (hibobData.company || hibobData.role) {
     metadata.jobPosting = Object.assign({}, metadata.jobPosting || {}, hibobData);
     metadata.sourceExtraction = hibobData;
   }
+  if (progress) progress(55, 'Checking public job details');
   const linkedInData = fetchLinkedInJobData(url);
   if (linkedInData.company || linkedInData.role) {
     metadata.jobPosting = Object.assign({}, metadata.jobPosting || {}, linkedInData);
     metadata.sourceExtraction = linkedInData;
   }
+  if (progress) progress(58, 'Preparing page text');
   const taleoData = fetchTaleoJobData(url, html, metadata);
   if (taleoData.company || taleoData.role) {
     metadata.jobPosting = Object.assign({}, metadata.jobPosting || {}, taleoData);
@@ -2706,6 +2724,11 @@ function updateRow(sheet, row, valuesByHeader) {
   Object.keys(valuesByHeader).forEach(header => {
     sheet.getRange(row, columnIndex(header)).setValue(valuesByHeader[header]);
   });
+}
+
+function deleteApplicationRow(sheet, row) {
+  if (row < 2) return;
+  sheet.deleteRow(row);
 }
 
 function appendEmptyRow(sheet) {
