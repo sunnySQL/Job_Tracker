@@ -5,7 +5,7 @@ This folder contains a Google Sheets + Apps Script MVP for the job tracker descr
 ## What It Does
 
 - Creates a job application tracker sheet with useful columns and status dropdowns.
-- Creates a dashboard sheet with KPI cards, status/source/date breakdowns, recent applications, and an outcome flow graphic.
+- Creates a dashboard sheet with KPI cards, status/source/date/month breakdowns, recent applications, and an outcome flow graphic.
 - Adds a `Job Tracker` menu to Google Sheets.
 - Parses a selected job posting URL into company, role, location, and source.
 - Can automatically parse new links when they are pasted into the `Posting Link` column.

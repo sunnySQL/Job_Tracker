@@ -526,13 +526,18 @@ function setupDashboardSheet(ss) {
 
   setDashboardSectionHeader(dashboard, 'E12:F12', 'Source Breakdown');
   dashboard.getRange('E13:F13').setValues([['Source', 'Count']]);
-  dashboard.getRange('E14').setFormula(`=IFERROR(LET(s,FILTER(${app}${sourceColumn}2:${sourceColumn},${app}${sourceColumn}2:${sourceColumn}<>""),SORT({UNIQUE(s),COUNTIF(s,UNIQUE(s))},2,FALSE)),"")`);
+  dashboard.getRange('E14').setFormula(`=IFERROR(ARRAY_CONSTRAIN(LET(s,FILTER(${app}${sourceColumn}2:${sourceColumn},${app}${sourceColumn}2:${sourceColumn}<>""),SORT({UNIQUE(s),COUNTIF(s,UNIQUE(s))},2,FALSE)),11,2),"")`);
   formatDashboardTable(dashboard, 'E13:F24');
 
   setDashboardSectionHeader(dashboard, 'I12:J12', 'Applications By Date');
   dashboard.getRange('I13:J13').setValues([['Apply Date', 'Applications']]);
-  dashboard.getRange('I14').setFormula(`=IFERROR(LET(d,ARRAYFORMULA(INT(FILTER(${app}${applyDateColumn}2:${applyDateColumn},${app}${applyDateColumn}2:${applyDateColumn}<>""))),SORT({UNIQUE(d),COUNTIF(d,UNIQUE(d))},1,FALSE)),"")`);
+  dashboard.getRange('I14').setFormula(`=IFERROR(ARRAY_CONSTRAIN(LET(d,ARRAYFORMULA(INT(FILTER(${app}${applyDateColumn}2:${applyDateColumn},${app}${applyDateColumn}2:${applyDateColumn}<>""))),SORT({UNIQUE(d),COUNTIF(d,UNIQUE(d))},1,FALSE)),11,2),"")`);
   formatDashboardTable(dashboard, 'I13:J24');
+
+  setDashboardSectionHeader(dashboard, 'K12:L12', 'Applications By Month');
+  dashboard.getRange('K13:L13').setValues([['Month', 'Applications']]);
+  dashboard.getRange('K14').setFormula(`=IFERROR(ARRAY_CONSTRAIN(LET(d,FILTER(${app}${applyDateColumn}2:${applyDateColumn},${app}${applyDateColumn}2:${applyDateColumn}<>""),m,ARRAYFORMULA(DATE(YEAR(d),MONTH(d),1)),SORT({UNIQUE(m),COUNTIF(m,UNIQUE(m))},1,FALSE)),11,2),"")`);
+  formatDashboardTable(dashboard, 'K13:L24');
 
   setDashboardSectionHeader(dashboard, 'A27:F27', 'Recent Applications');
   dashboard.getRange('A28:F28').setValues([['Date', 'Company', 'Role', 'Location', 'Status', 'Review']]);
@@ -547,6 +552,8 @@ function setupDashboardSheet(ss) {
   dashboard.getRange('F14:F24').setNumberFormat('0');
   dashboard.getRange('I14:I24').setNumberFormat('mmm d, yyyy');
   dashboard.getRange('J14:J24').setNumberFormat('0');
+  dashboard.getRange('K14:K24').setNumberFormat('mmm yyyy');
+  dashboard.getRange('L14:L24').setNumberFormat('0');
   dashboard.getRange('A29:A39').setNumberFormat('mmm d, yyyy');
   dashboard.getRange('A:L')
     .setVerticalAlignment('middle')
