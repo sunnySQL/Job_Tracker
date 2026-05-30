@@ -1,0 +1,76 @@
+# Job Application Tracker MVP
+
+This folder contains a Google Sheets + Apps Script MVP for the job tracker described in `JobTracker.txt`.
+
+## What It Does
+
+- Creates a job application tracker sheet with useful columns and status dropdowns.
+- Creates a dashboard sheet with application stats, applied-today count, status/source breakdowns, applications by date, and an outcome flow graphic.
+- Adds a `Job Tracker` menu to Google Sheets.
+- Parses a selected job posting URL into company, role, location, and source.
+- Can automatically parse new links when they are pasted into the `Posting Link` column.
+- Shows `Parsing...` across the row's output cells while a posting is being fetched and analyzed.
+- Reopens the spreadsheet on the `Applications` tab at the last application row you selected.
+- Adds quick filters for applications from today, this week, last week, and last month.
+- Adds a clear-all filter action for quickly resetting the tracker view.
+- Treats pasted job links as applied applications by default.
+- Uses the posting link to keep `Source` short, usually as the job board or domain.
+- Can mark stale applications as `No Response`.
+- Uses AI extraction when an OpenAI API key is configured.
+- Falls back to simple keyword heuristics when AI is not configured.
+- Marks uncertain posting parses as `Needs Review`.
+
+## Files
+
+- `apps-script/Code.gs` - main Google Apps Script code.
+- `apps-script/appsscript.json` - manifest with needed OAuth scopes.
+- `docs/standalone-script-option.md` - notes for moving the automation into a private standalone Apps Script later.
+- `docs/ideas.md` - saved future ideas, including the `Banana` no-paste workflow.
+
+## Setup
+
+1. Create a new Google Sheet.
+2. Open `Extensions` > `Apps Script`.
+3. Copy the contents of `apps-script/Code.gs` into the Apps Script editor.
+4. In Apps Script, open `Project Settings` and make sure the manifest file is visible.
+5. Copy `apps-script/appsscript.json` into the manifest.
+6. Save the project.
+7. Reload the Google Sheet.
+8. Use `Job Tracker` > `Setup tracker sheet`. This creates `Applications` and `Dashboard`.
+9. Optional: use `Job Tracker` > `Install auto-parse trigger`.
+
+The auto-parse trigger also records manual status changes in `Status History`.
+
+## Configure OpenAI
+
+In Apps Script:
+
+1. Open `Project Settings` > `Script properties`.
+2. Add `OPENAI_API_KEY` with your API key.
+3. Optionally add `JOB_TRACKER_MODEL`. If omitted, the script uses `gpt-5`.
+4. Reload the sheet and choose `Job Tracker` > `Verify OpenAI setup`.
+
+The code uses the OpenAI Responses API, which OpenAI currently recommends for new text generation work:
+https://platform.openai.com/docs/guides/text-generation
+
+## Daily Use
+
+1. Paste a job posting URL into the `Posting Link` column.
+2. If auto-parse is installed, the tracker shows `Parsing...` across the row's output cells, then fills company, role, location, apply date, and status automatically.
+3. If auto-parse is not installed, select that row and choose `Job Tracker` > `Parse selected job link`.
+4. Use `Job Tracker` > `Mark stale applications as no response` to flag old applications without updates.
+5. Use the `Job Tracker` date-filter options to review recent applications.
+6. Use `Job Tracker` > `Clear all filters` to reset the tracker view.
+
+## Simple Mode
+
+This version hides the previous Gmail and learning-rule surfaces. Existing support tabs such as `Processed Emails`, `Review Queue`, `Status History`, and `Email Learning Rules` are hidden by setup instead of deleted.
+
+## No Response Rule
+
+The no-response action marks:
+
+- `Applied` rows as `No Response` after 14 days without an update.
+- `Assessment`, `Recruiter Screen`, `Interview`, and `Final Round` rows as `No Response` after 7 days without an update.
+
+It does not change `Offer`, `Rejected`, `Withdrawn`, `Needs Review`, or existing `No Response` rows.

@@ -1,0 +1,248 @@
+Job Application Tracker Automation Plan
+
+Goal:
+Build a semi-automated job application tracker that can:
+
+* Read a job posting link
+* Extract company and role
+* Store the posting link
+* Set apply date
+* Track status
+* Scan Gmail for job-related emails
+* Update status automatically when possible
+
+Recommended Stack:
+
+* Frontend/Dashboard: Google Sheets
+* Automation: Google Apps Script
+* Email Source: Gmail
+* AI Extraction: OpenAI API or Gemini API
+* Job Posting Reader: Google Apps Script URL fetch + AI extraction
+* Storage: Google Sheets rows
+* Reminders: Google Calendar, Gmail labels, or follow-up date columns
+
+Core Workflow:
+
+1. Paste a job posting link into the Google Sheet.
+2. Apps Script reads the page.
+3. AI extracts the company and role.
+4. The sheet stores:
+
+   * Company
+   * Role
+   * Posting Link
+   * Apply Date
+   * Status
+5. Gmail scanner checks job-related emails.
+6. AI classifies the email as Applied, Interview, Assessment, Rejected, Offer, or Needs Review.
+7. The automation matches the email to the right company/role row.
+8. The sheet updates the status automatically.
+9. Unclear matches are marked as Needs Review instead of guessing.
+
+Recommended Google Sheet Columns:
+
+* Company
+* Role
+* Posting Link
+* Apply Date
+* Status
+* Last Status Update
+* Source
+* Email Thread Link
+* Confidence
+* Needs Review
+* Notes
+
+Recommended Status Options:
+
+* Saved
+* Applied
+* Assessment
+* Recruiter Screen
+* Interview
+* Final Round
+* Offer
+* Rejected
+* Withdrawn
+* Needs Review
+
+Job Link Flow:
+Input:
+
+* Job posting URL
+* Applied? Yes/No
+
+Auto-filled:
+
+* Company
+* Role
+* Posting Link
+* Apply Date
+* Status
+
+Logic:
+
+* If Applied = Yes:
+
+  * Status = Applied
+  * Apply Date = Today
+* If Applied = No:
+
+  * Status = Saved
+  * Apply Date = blank
+
+Email Automation Flow:
+Gmail inbox
+↓
+Filter job-related emails
+↓
+Extract company, role, and status signal
+↓
+Find matching tracker row
+↓
+Update status
+↓
+If unclear, mark Needs Review
+
+Example Email-to-Status Mapping:
+
+* “Thank you for applying…” → Applied
+* “Application received…” → Applied
+* “We’d like to schedule an interview…” → Interview
+* “Please complete this assessment…” → Assessment
+* “Recruiter screen…” → Recruiter Screen
+* “Final interview…” → Final Round
+* “Unfortunately, we will not be moving forward…” → Rejected
+* “We are excited to extend an offer…” → Offer
+* “Your application status has changed…” → Needs Review
+
+Suggested Gmail Search Query:
+from:(workday OR greenhouse OR lever OR ashby OR linkedin OR indeed)
+OR
+("thank you for applying" OR "application received" OR "we received your application" OR "not moving forward" OR "schedule an interview" OR "complete this assessment" OR "next steps" OR "offer")
+
+Privacy-Conscious Storage:
+Only store:
+
+* Company
+* Role
+* Apply Date
+* Posting Link
+* Status
+* Last Email Date
+* Source Email Link
+* Confidence
+* Needs Review flag
+
+Avoid storing full email bodies unless needed.
+
+Apps Script Features:
+Add a custom menu in Google Sheets:
+
+Job Tracker
+
+* Parse selected job link
+* Mark selected row as applied
+* Scan Gmail now
+* Review uncertain updates
+
+Recommended Trigger:
+Run Gmail scanner every 15–60 minutes.
+
+Automation Logic:
+Every scan:
+
+1. Search Gmail for job-related emails.
+2. Skip emails already processed.
+3. Send relevant email text to AI.
+4. Extract:
+
+   * Company
+   * Role
+   * Status
+   * Date
+   * Confidence
+5. Match to an existing row using company + role.
+6. If match is strong, update the row.
+7. If match is weak, create/update row as Needs Review.
+8. Store Gmail thread link for reference.
+
+Why this stack works:
+
+* Google Sheets is easy to use as the dashboard.
+* Apps Script can read and update rows.
+* Apps Script can search Gmail.
+* AI can handle messy email wording and inconsistent job posting formats.
+* Gmail status updates are more reliable than scraping Workday, LinkedIn, or company portals.
+* The system can be useful without needing a full custom app.
+
+What can be automated reliably:
+
+* Company extraction
+* Role extraction
+* Posting link storage
+* Apply date
+* Status from confirmation emails
+* Rejections
+* Interview invites
+* Assessments
+* Offers
+* Follow-up reminders
+
+What is harder:
+
+* Reading every Workday portal directly
+* Reading LinkedIn application history directly
+* Getting status from company sites that require login
+* Understanding vague emails with no role or company
+* Perfectly matching duplicate applications at the same company
+
+Best MVP:
+Google Sheets + Google Apps Script + Gmail + OpenAI/Gemini extraction
+
+Best no-code alternative:
+Airtable + Zapier/Make + Gmail + OpenAI
+
+Best full-app version:
+
+* Frontend: Next.js
+* Database: Supabase/Postgres
+* Auth: Google OAuth
+* Email: Gmail API
+* AI: OpenAI API
+* Background Jobs: Inngest or Trigger.dev
+* Hosting: Vercel
+
+Recommended Start:
+Start with Google Sheets + Apps Script + Gmail + AI extraction.
+
+Build order:
+
+1. Create the Google Sheet columns.
+2. Add dropdown status values.
+3. Add Apps Script menu.
+4. Build job link parser.
+5. Build Gmail scanner.
+6. Add AI classifier.
+7. Add matching logic.
+8. Add Needs Review handling.
+9. Add reminders and dashboard metrics later.
+
+Minimum Useful Version:
+Columns:
+
+* Company
+* Role
+* Posting Link
+* Apply Date
+* Status
+* Last Status Update
+* Email Thread Link
+* Notes
+
+Minimum workflow:
+
+* Paste job link
+* Click “Parse selected job link”
+* Click “Mark as applied”
+* Gmail scanner updates status later
