@@ -213,10 +213,22 @@ function restoreApplicationsPosition() {
     const column = Math.min(Math.max(storedColumn || columnIndex('Posting Link'), 1), HEADERS.length);
 
     ss.setActiveSheet(sheet);
-    sheet.getRange(row, column).activate();
+    activateRowNearTop(sheet, row, column);
   } catch (error) {
     // Opening the sheet should never be blocked by a saved-position issue.
   }
+}
+
+function activateRowNearTop(sheet, row, column) {
+  const target = sheet.getRange(row, column);
+  const scrollAnchorRow = Math.min(sheet.getMaxRows(), row + 80);
+
+  if (scrollAnchorRow > row) {
+    sheet.getRange(scrollAnchorRow, column).activate();
+    SpreadsheetApp.flush();
+  }
+
+  target.activate();
 }
 
 function rememberApplicationsPosition(row, column) {
