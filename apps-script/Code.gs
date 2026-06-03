@@ -1,6 +1,8 @@
 const CONFIG = {
   sheetName: 'Applications',
+  startHereName: 'Start Here',
   dashboardName: 'Dashboard',
+  pipelineFlowName: 'Pipeline Flow',
   processedEmailsSheetName: 'Processed Emails',
   reviewQueueSheetName: 'Review Queue',
   statusHistorySheetName: 'Status History',
@@ -15,6 +17,7 @@ const CONFIG = {
   maxScanRuntimeMs: 240000,
   emailBodyCharsPerMessage: 2500,
   minGmailRowUpdateMatchConfidence: 0.65,
+  trackerTemplateRows: 350,
   gmailScanCursorProperty: 'JOB_TRACKER_GMAIL_SCAN_CURSOR_V2',
   lastApplicationsRowProperty: 'JOB_TRACKER_LAST_APPLICATIONS_ROW',
   lastApplicationsColumnProperty: 'JOB_TRACKER_LAST_APPLICATIONS_COLUMN'
@@ -33,6 +36,48 @@ const HEADERS = [
   'Confidence',
   'Needs Review',
   'Notes'
+];
+
+const HEADER_NOTES = {
+  Company: 'Hiring company parsed from the posting link.',
+  Role: 'Job title parsed from the posting link.',
+  Location: 'Remote, hybrid, city/state, or country when available.',
+  'Posting Link': 'Paste the job posting URL here. Auto-parse starts after the edit is committed.',
+  'Apply Date': 'Date you added or applied to the job.',
+  Status: 'Current application status.',
+  'Last Status Update': 'Last time the tracker or you changed the status.',
+  Source: 'Short job board or domain source.',
+  'Email Thread Link': 'Hidden simple-mode field reserved for optional Gmail workflows.',
+  Confidence: 'Parser confidence for the extracted company, role, and location.',
+  'Needs Review': 'Yes means the parser was unsure and the row should be checked.',
+  Notes: 'Short parser notes or context from the job posting.'
+};
+
+const START_HERE_STEPS = [
+  ['1. Paste a link', 'Go to Applications and paste a job posting URL into Posting Link.'],
+  ['2. Let it parse', 'If auto-parse is installed, the tracker fills company, role, location, source, and status.'],
+  ['3. Review if needed', 'Rows marked Needs Review should be checked before you rely on the parsed fields.'],
+  ['4. Track progress', 'Update Status as applications move through interviews, rejection, offer, or no response.']
+];
+
+const START_HERE_TABS = [
+  ['Applications', 'Main tracker where job links and statuses live.'],
+  ['Dashboard', 'Snapshot metrics, breakdown tables, recent applications, and review items.'],
+  ['Pipeline Flow', 'Outcome-style view showing where applications currently sit.']
+];
+
+const STATUS_GUIDE = [
+  ['Saved', 'Interesting job, not applied yet.'],
+  ['Applied', 'Application submitted or link added as an applied role.'],
+  ['Assessment', 'Assessment, coding challenge, or take-home step.'],
+  ['Recruiter Screen', 'Recruiter call or initial screening step.'],
+  ['Interview', 'Interview loop is active.'],
+  ['Final Round', 'Final interview or last decision step.'],
+  ['Offer', 'Offer received.'],
+  ['Rejected', 'Employer confirmed rejection.'],
+  ['No Response', 'No reply after the stale-application window.'],
+  ['Withdrawn', 'You chose not to continue.'],
+  ['Needs Review', 'Tracker is unsure; check the row manually.']
 ];
 
 const PROCESSED_EMAIL_HEADERS = [
@@ -122,6 +167,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('Job Tracker')
     .addItem('Setup tracker sheet', 'setupTrackerSheet')
+    .addItem('Rebuild Start Here tab', 'rebuildStartHereTab')
     .addSeparator()
     .addItem('Parse selected job link', 'parseSelectedJobLink')
     .addItem('Install auto-parse trigger', 'installAutoParseTrigger')
@@ -197,25 +243,39 @@ function setupTrackerSheet() {
   sheet.setFrozenRows(1);
   sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
   sheet.autoResizeColumns(1, HEADERS.length);
+  const templateRows = trackerTemplateRowCount(sheet);
+  const dataRows = Math.max(templateRows - 1, 1);
 
   const statusRule = SpreadsheetApp.newDataValidation()
     .requireValueInList(STATUSES, true)
     .setAllowInvalid(false)
     .build();
-  sheet.getRange(2, columnIndex('Status'), sheet.getMaxRows() - 1).setDataValidation(statusRule);
+  sheet.getRange(2, columnIndex('Status'), dataRows).setDataValidation(statusRule);
 
   const reviewRule = SpreadsheetApp.newDataValidation()
     .requireValueInList(['Yes', 'No'], true)
     .setAllowInvalid(false)
     .build();
-  sheet.getRange(2, columnIndex('Needs Review'), sheet.getMaxRows() - 1).setDataValidation(reviewRule);
+  sheet.getRange(2, columnIndex('Needs Review'), dataRows).setDataValidation(reviewRule);
 
   normalizeExistingSources(sheet);
   applyTrackerFormatting(sheet);
+  setupStartHereSheet(ss);
   setupDashboardSheet(ss);
+  setupPipelineFlowSheet(ss);
   hideAdvancedGmailSheets(ss);
+  orderCoreSheets(ss);
+  ss.setActiveSheet(sheet);
 
-  SpreadsheetApp.getUi().alert('Simple tracker sheet and dashboard are ready.');
+  SpreadsheetApp.getUi().alert('Polished tracker template is ready.');
+}
+
+function rebuildStartHereTab() {
+  const ss = SpreadsheetApp.getActive();
+  setupStartHereSheet(ss);
+  orderCoreSheets(ss);
+  ss.setActiveSheet(ss.getSheetByName(CONFIG.startHereName));
+  SpreadsheetApp.getUi().alert('Start Here tab rebuilt.');
 }
 
 function verifyOpenAISetup() {
@@ -247,7 +307,7 @@ function verifyOpenAISetup() {
         `Key visible to this script: ${maskedApiKey(apiKey)}`,
         `Model: ${model}`,
         '',
-        'Gmail and job-link parsing can use AI from this Apps Script project.'
+        'Job-link parsing can use AI from this Apps Script project when local parsing is uncertain.'
       ].join('\n'));
       return;
     }
@@ -374,37 +434,169 @@ function advancedSheetNames() {
   ];
 }
 
-function applyTrackerFormatting(sheet) {
+function trackerTemplateRowCount(sheet) {
   const maxRows = sheet.getMaxRows();
+  const neededRows = Math.max(CONFIG.trackerTemplateRows, sheet.getLastRow() + 25, 2);
+  return Math.min(maxRows, neededRows);
+}
+
+function setupStartHereSheet(ss) {
+  const sheet = ss.getSheetByName(CONFIG.startHereName) || ss.insertSheet(CONFIG.startHereName, 0);
+  const layoutRows = Math.min(sheet.getMaxRows(), 36);
+  const layoutColumns = Math.min(sheet.getMaxColumns(), 6);
+
+  if (sheet.getFilter()) sheet.getFilter().remove();
+  sheet.showRows(1, layoutRows);
+  sheet.showColumns(1, layoutColumns);
+  const layoutRange = sheet.getRange(1, 1, layoutRows, layoutColumns);
+  layoutRange.breakApart();
+  layoutRange.clear();
+  sheet.setHiddenGridlines(true);
+  sheet.setFrozenRows(0);
+  sheet.setTabColor('#455a64');
+  sheet.getRange('A1:F36').setFontFamily('Arial').setVerticalAlignment('middle');
+
+  sheet.getRange('A1:F2').merge().setValue('Job Application Tracker');
+  sheet.getRange('A1:F2')
+    .setBackground('#263238')
+    .setFontColor('#ffffff')
+    .setFontWeight('bold')
+    .setFontSize(18)
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+
+  sheet.getRange('A3:F3').merge().setValue('A lightweight tracker for parsing job links, tracking applications, and reviewing progress.');
+  sheet.getRange('A3:F3')
+    .setFontColor('#607d8b')
+    .setHorizontalAlignment('center');
+
+  setStartHereSection(sheet, 'A5:F5', 'Quick Start');
+  START_HERE_STEPS.forEach((step, index) => setStartHereInfoRow(sheet, 6 + index, step[0], step[1]));
+
+  setStartHereSection(sheet, 'A12:F12', 'Tabs');
+  START_HERE_TABS.forEach((tab, index) => setStartHereInfoRow(sheet, 13 + index, tab[0], tab[1]));
+
+  setStartHereSection(sheet, 'A19:F19', 'Status Guide');
+  sheet.getRange('A20:B20').setValues([['Status', 'Use When']]);
+  sheet.getRange('A21:B31').setValues(STATUS_GUIDE);
+  sheet.getRange('A20:B31')
+    .setBorder(true, true, true, true, true, true, '#e0e6ea', SpreadsheetApp.BorderStyle.SOLID)
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+  sheet.getRange('A20:B20')
+    .setBackground('#f8fafb')
+    .setFontColor('#37474f')
+    .setFontWeight('bold');
+
+  sheet.getRange('D20:F24').merge().setValue([
+    'Simple mode keeps Gmail and outreach automation hidden.',
+    '',
+    'Use the Job Tracker menu for setup, parsing, date filters, no-response checks, and OpenAI verification.'
+  ].join('\n'));
+  sheet.getRange('D20:F24')
+    .setBackground('#eef3f7')
+    .setFontColor('#263238')
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP)
+    .setBorder(true, true, true, true, true, true, '#ffffff', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+
+  sheet.setColumnWidth(1, 150);
+  sheet.setColumnWidth(2, 420);
+  sheet.setColumnWidth(3, 24);
+  sheet.setColumnWidth(4, 130);
+  sheet.setColumnWidth(5, 130);
+  sheet.setColumnWidth(6, 130);
+  sheet.setRowHeights(1, 36, 30);
+  sheet.setRowHeight(1, 36);
+  sheet.setRowHeight(2, 36);
+  sheet.setRowHeight(3, 28);
+}
+
+function setStartHereSection(sheet, rangeA1, label) {
+  const range = sheet.getRange(rangeA1);
+  range.merge();
+  range
+    .setValue(label)
+    .setBackground('#eceff1')
+    .setFontColor('#263238')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('left');
+}
+
+function setStartHereInfoRow(sheet, row, label, detail) {
+  sheet.getRange(row, 1).setValue(label);
+  sheet.getRange(row, 2, 1, 5).merge().setValue(detail);
+  sheet.getRange(row, 1, 1, 6)
+    .setBackground(row % 2 === 0 ? '#ffffff' : '#f8fafb')
+    .setBorder(true, true, true, true, true, true, '#e0e6ea', SpreadsheetApp.BorderStyle.SOLID);
+  sheet.getRange(row, 1).setFontWeight('bold').setFontColor('#263238');
+  sheet.getRange(row, 2, 1, 5).setFontColor('#37474f').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+}
+
+function orderCoreSheets(ss) {
+  [
+    CONFIG.startHereName,
+    CONFIG.sheetName,
+    CONFIG.dashboardName,
+    CONFIG.pipelineFlowName
+  ].forEach((name, index) => moveSheetToPosition(ss, name, index + 1));
+}
+
+function moveSheetToPosition(ss, name, position) {
+  const sheet = ss.getSheetByName(name);
+  if (!sheet) return;
+
+  ss.setActiveSheet(sheet);
+  ss.moveActiveSheet(position);
+}
+
+function applyTrackerFormatting(sheet) {
+  const maxRows = trackerTemplateRowCount(sheet);
+  const dataRows = Math.max(maxRows - 1, 1);
   const headerRange = sheet.getRange(1, 1, 1, HEADERS.length);
-  const dataRange = sheet.getRange(2, 1, maxRows - 1, HEADERS.length);
-  const statusRange = sheet.getRange(2, columnIndex('Status'), maxRows - 1);
-  const reviewRange = sheet.getRange(2, columnIndex('Needs Review'), maxRows - 1);
-  const confidenceRange = sheet.getRange(2, columnIndex('Confidence'), maxRows - 1);
+  const dataRange = sheet.getRange(2, 1, dataRows, HEADERS.length);
+  const statusRange = sheet.getRange(2, columnIndex('Status'), dataRows);
+  const reviewRange = sheet.getRange(2, columnIndex('Needs Review'), dataRows);
+  const confidenceRange = sheet.getRange(2, columnIndex('Confidence'), dataRows);
+
+  sheet.setTabColor('#0d47a1');
+  sheet.getRange(1, 1, maxRows, HEADERS.length).setFontFamily('Arial');
+  sheet.getBandings().forEach(banding => banding.remove());
+  const banding = sheet.getRange(1, 1, maxRows, HEADERS.length).applyRowBanding();
+  banding
+    .setHeaderRowColor('#263238')
+    .setFirstRowColor('#ffffff')
+    .setSecondRowColor('#f8fafb');
 
   headerRange
     .setBackground('#263238')
     .setFontColor('#ffffff')
     .setFontWeight('bold')
-    .setVerticalAlignment('middle');
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle')
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP)
+    .setNotes([HEADERS.map(header => HEADER_NOTES[header] || '')]);
 
   sheet.setRowHeight(1, 34);
   sheet.setFrozenRows(1);
   dataRange
     .setVerticalAlignment('top')
+    .setFontSize(10)
     .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
-  sheet.getRange(2, columnIndex('Posting Link'), maxRows - 1)
+  sheet.getRange(2, columnIndex('Posting Link'), dataRows)
     .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  sheet.getRange(2, columnIndex('Source'), maxRows - 1)
+  sheet.getRange(2, columnIndex('Source'), dataRows)
     .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  sheet.getRange(2, columnIndex('Email Thread Link'), maxRows - 1)
+  sheet.getRange(2, columnIndex('Email Thread Link'), dataRows)
     .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  sheet.getRange(2, columnIndex('Notes'), maxRows - 1)
+  sheet.getRange(2, columnIndex('Notes'), dataRows)
     .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  sheet.setRowHeights(2, maxRows - 1, 36);
+  sheet.getRange(2, columnIndex('Apply Date'), dataRows, 3)
+    .setHorizontalAlignment('center');
+  sheet.getRange(2, columnIndex('Confidence'), dataRows, 2)
+    .setHorizontalAlignment('center');
+  sheet.setRowHeights(2, dataRows, 36);
 
-  sheet.getRange(2, columnIndex('Apply Date'), maxRows - 1).setNumberFormat('mmm d, yyyy');
-  sheet.getRange(2, columnIndex('Last Status Update'), maxRows - 1).setNumberFormat('mmm d, yyyy h:mm AM/PM');
+  sheet.getRange(2, columnIndex('Apply Date'), dataRows).setNumberFormat('mmm d, yyyy');
+  sheet.getRange(2, columnIndex('Last Status Update'), dataRows).setNumberFormat('mmm d, yyyy h:mm AM/PM');
   confidenceRange.setNumberFormat('0%');
 
   sheet.setColumnWidth(columnIndex('Company'), 170);
@@ -422,7 +614,7 @@ function applyTrackerFormatting(sheet) {
   sheet.hideColumns(columnIndex('Email Thread Link'));
 
   if (!sheet.getFilter()) {
-    sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 2), HEADERS.length).createFilter();
+    sheet.getRange(1, 1, trackerTemplateRowCount(sheet), HEADERS.length).createFilter();
   }
 
   const rules = [
@@ -471,6 +663,7 @@ function setupDashboardSheet(ss) {
   const applyDateColumn = columnLetter(columnIndex('Apply Date'));
   const linkColumn = columnLetter(columnIndex('Posting Link'));
   const locationColumn = columnLetter(columnIndex('Location'));
+  const confidenceColumn = columnLetter(columnIndex('Confidence'));
   const app = `${CONFIG.sheetName}!`;
   const total = `COUNTA(${app}${linkColumn}2:${linkColumn})`;
   const active = [
@@ -480,16 +673,18 @@ function setupDashboardSheet(ss) {
     statusCountFormula(app, statusColumn, 'Final Round')
   ].join('+');
   const rejected = statusCountFormula(app, statusColumn, 'Rejected');
-  const withdrawn = statusCountFormula(app, statusColumn, 'Withdrawn');
   const offer = statusCountFormula(app, statusColumn, 'Offer');
   const noResponse = statusCountFormula(app, statusColumn, 'No Response');
   const needsReview = `COUNTIF(${app}${reviewColumn}2:${reviewColumn},"Yes")`;
-  const responded = [active, rejected, withdrawn, offer].join('+');
+  const responded = [active, rejected, offer].join('+');
 
-  dashboard.getRange(1, 1, dashboard.getMaxRows(), dashboard.getMaxColumns()).breakApart();
-  dashboard.clear();
+  const dashboardRange = dashboard.getRange('A1:L45');
+  dashboardRange.breakApart();
+  dashboardRange.clear();
   dashboard.setHiddenGridlines(true);
   dashboard.setFrozenRows(1);
+  dashboard.setTabColor('#263238');
+  dashboard.getRange('A1:L45').setFontFamily('Arial');
 
   dashboard.getRange('A1:L1').merge().setValue('Job Search Dashboard');
   dashboard.getRange('A1:L1')
@@ -512,7 +707,7 @@ function setupDashboardSheet(ss) {
   setKpiCard(dashboard, 'G4:I6', 'This Week', `COUNTIFS(${app}${applyDateColumn}2:${applyDateColumn},">="&TODAY()-WEEKDAY(TODAY())+1,${app}${applyDateColumn}2:${applyDateColumn},"<"&TODAY()+1,${app}${linkColumn}2:${linkColumn},"<>")`, '0', '#e3f2fd', '#0d47a1');
   setKpiCard(dashboard, 'J4:L6', 'Active Pipeline', active, '0', '#e0f2f1', '#004d40');
   setKpiCard(dashboard, 'A8:C10', 'Needs Review', needsReview, '0', '#fff8e1', '#ff6f00');
-  setKpiCard(dashboard, 'D8:F10', 'Response Rate', `IFERROR((${responded})/${total},0)`, '0%', '#ede7f6', '#4527a0');
+  setKpiCard(dashboard, 'D8:F10', 'Response Rate', `IFERROR((${responded})/(${total}),0)`, '0%', '#ede7f6', '#4527a0');
   setKpiCard(dashboard, 'G8:I10', 'Rejected', rejected, '0', '#ffebee', '#b71c1c');
   setKpiCard(dashboard, 'J8:L10', 'No Response', noResponse, '0', '#f3e5f5', '#4a148c');
 
@@ -544,7 +739,10 @@ function setupDashboardSheet(ss) {
   dashboard.getRange('A29').setFormula(`=IFERROR(ARRAY_CONSTRAIN(SORT(FILTER({ARRAYFORMULA(IF(${app}${applyDateColumn}2:${applyDateColumn}="",,INT(${app}${applyDateColumn}2:${applyDateColumn}))),${app}A2:B,${app}${locationColumn}2:${locationColumn},${app}${statusColumn}2:${statusColumn},${app}${reviewColumn}2:${reviewColumn}},${app}A2:A<>""),1,FALSE),10,6),"")`);
   formatDashboardTable(dashboard, 'A28:F39');
 
-  setupPipelineFlowGraphic(dashboard, app, statusColumn, linkColumn, reviewColumn);
+  setDashboardSectionHeader(dashboard, 'H27:L27', 'Review Needed');
+  dashboard.getRange('H28:L28').setValues([['Date', 'Company', 'Role', 'Status', 'Confidence']]);
+  dashboard.getRange('H29').setFormula(`=IFERROR(ARRAY_CONSTRAIN(SORT(FILTER({ARRAYFORMULA(IF(${app}${applyDateColumn}2:${applyDateColumn}="",,INT(${app}${applyDateColumn}2:${applyDateColumn}))),${app}A2:B,${app}${statusColumn}2:${statusColumn},${app}${confidenceColumn}2:${confidenceColumn}},${app}${reviewColumn}2:${reviewColumn}="Yes"),1,FALSE),10,5),"")`);
+  formatDashboardTable(dashboard, 'H28:L39');
 
   dashboard.getRange('A14:A24').setHorizontalAlignment('left');
   dashboard.getRange('B14:B24').setNumberFormat('0');
@@ -555,11 +753,14 @@ function setupDashboardSheet(ss) {
   dashboard.getRange('K14:K24').setNumberFormat('mmm yyyy');
   dashboard.getRange('L14:L24').setNumberFormat('0');
   dashboard.getRange('A29:A39').setNumberFormat('mmm d, yyyy');
+  dashboard.getRange('H29:H39').setNumberFormat('mmm d, yyyy');
+  dashboard.getRange('L29:L39').setNumberFormat('0%');
   dashboard.getRange('A:L')
     .setVerticalAlignment('middle')
     .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
   dashboard.getRange('A4:L10').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
   dashboard.getRange('C29:D39').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+  dashboard.getRange('J29:J39').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
   dashboard.setColumnWidth(1, 105);
   dashboard.setColumnWidth(2, 170);
   dashboard.setColumnWidth(3, 240);
@@ -567,14 +768,40 @@ function setupDashboardSheet(ss) {
   dashboard.setColumnWidth(5, 150);
   dashboard.setColumnWidth(6, 95);
   dashboard.setColumnWidth(7, 24);
-  dashboard.setColumnWidth(8, 24);
-  dashboard.setColumnWidth(9, 125);
-  dashboard.setColumnWidth(10, 115);
+  dashboard.setColumnWidth(8, 105);
+  dashboard.setColumnWidth(9, 160);
+  dashboard.setColumnWidth(10, 210);
   dashboard.setColumnWidth(11, 125);
-  dashboard.setColumnWidth(12, 115);
+  dashboard.setColumnWidth(12, 95);
   dashboard.setRowHeights(4, 3, 34);
   dashboard.setRowHeights(8, 3, 34);
   dashboard.setRowHeights(29, 11, 34);
+}
+
+function setupPipelineFlowSheet(ss) {
+  const flow = ss.getSheetByName(CONFIG.pipelineFlowName) || ss.insertSheet(CONFIG.pipelineFlowName, 1);
+  const statusColumn = columnLetter(columnIndex('Status'));
+  const reviewColumn = columnLetter(columnIndex('Needs Review'));
+  const linkColumn = columnLetter(columnIndex('Posting Link'));
+  const app = `${CONFIG.sheetName}!`;
+
+  const flowRange = flow.getRange('A1:H24');
+  flowRange.breakApart();
+  flowRange.clear();
+  flow.setHiddenGridlines(true);
+  flow.setFrozenRows(1);
+  flow.setTabColor('#1b5e20');
+  flow.getRange('A1:H24').setFontFamily('Arial');
+
+  setupPipelineFlowGraphic(flow, app, statusColumn, linkColumn, reviewColumn);
+
+  flow.getRange('A:H')
+    .setVerticalAlignment('middle')
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+  [1, 2, 3, 4, 5, 6, 7, 8].forEach(column => flow.setColumnWidth(column, 120));
+  flow.setRowHeight(1, 44);
+  flow.setRowHeight(2, 24);
+  flow.setRowHeights(4, 19, 32);
 }
 
 function setDashboardSectionHeader(sheet, rangeA1, label) {
@@ -618,7 +845,7 @@ function formatDashboardTable(sheet, rangeA1) {
     .setVerticalAlignment('middle');
 }
 
-function setupPipelineFlowGraphic(dashboard, app, statusColumn, linkColumn, reviewColumn) {
+function setupPipelineFlowGraphic(sheet, app, statusColumn, linkColumn, reviewColumn) {
   const total = `COUNTA(${app}${linkColumn}2:${linkColumn})`;
   const waiting = statusCountFormula(app, statusColumn, 'Applied');
   const noResponse = statusCountFormula(app, statusColumn, 'No Response');
@@ -632,27 +859,37 @@ function setupPipelineFlowGraphic(dashboard, app, statusColumn, linkColumn, revi
     statusCountFormula(app, statusColumn, 'Interview'),
     statusCountFormula(app, statusColumn, 'Final Round')
   ].join('+');
-  const responded = [active, rejected, withdrawn, offer].join('+');
+  const responded = [active, rejected, offer].join('+');
 
-  setDashboardSectionHeader(dashboard, 'I27:L27', 'Outcome Flow');
-  dashboard.getRange('I28:L42').breakApart().clearContent().clearFormat();
+  sheet.getRange('A1:H1').merge().setValue('Pipeline Flow');
+  sheet.getRange('A1:H1')
+    .setBackground('#263238')
+    .setFontColor('#ffffff')
+    .setFontWeight('bold')
+    .setFontSize(16)
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+  sheet.getRange('A2:H2').merge().setFormula('="Updated " & TEXT(NOW(),"mmm d, yyyy h:mm AM/PM")');
+  sheet.getRange('A2:H2')
+    .setFontColor('#607d8b')
+    .setFontSize(10)
+    .setHorizontalAlignment('center');
 
-  setFlowNode(dashboard, 'I29:L30', 'Applied Total', total, total, '#263238', '#ffffff');
-  setFlowConnector(dashboard, 'I31:L31', 'current state');
-  setFlowNode(dashboard, 'I32:J33', 'Waiting', waiting, total, '#e3f2fd', '#0d47a1');
-  setFlowNode(dashboard, 'K32:L33', 'Active Pipeline', active, total, '#e0f2f1', '#004d40');
-  setFlowNode(dashboard, 'I35:J36', 'No Response', noResponse, total, '#f3e5f5', '#4a148c');
-  setFlowNode(dashboard, 'K35:L36', 'Needs Review', needsReview, total, '#fff8e1', '#ff6f00');
-  setFlowNode(dashboard, 'I38:J39', 'Rejected', rejected, total, '#ffebee', '#b71c1c');
-  setFlowNode(dashboard, 'K38:L39', 'Offer', offer, total, '#dcedc8', '#33691e');
-  setFlowNode(dashboard, 'I41:J42', 'Withdrawn', withdrawn, total, '#f5f5f5', '#616161');
-  setFlowNode(dashboard, 'K41:L42', 'Responded', responded, total, '#e8f5e9', '#1b5e20');
+  setFlowNode(sheet, 'A4:H5', 'Applied Total', total, total, '#263238', '#ffffff');
+  setFlowConnector(sheet, 'A6:H6', 'current state');
+  setFlowNode(sheet, 'A8:D10', 'Waiting', waiting, total, '#e3f2fd', '#0d47a1');
+  setFlowNode(sheet, 'E8:H10', 'Active Pipeline', active, total, '#e0f2f1', '#004d40');
+  setFlowNode(sheet, 'A12:D14', 'No Response', noResponse, total, '#f3e5f5', '#4a148c');
+  setFlowNode(sheet, 'E12:H14', 'Needs Review', needsReview, total, '#fff8e1', '#ff6f00');
+  setFlowNode(sheet, 'A16:D18', 'Rejected', rejected, total, '#ffebee', '#b71c1c');
+  setFlowNode(sheet, 'E16:H18', 'Offer', offer, total, '#dcedc8', '#33691e');
+  setFlowNode(sheet, 'A20:D22', 'Withdrawn', withdrawn, total, '#f5f5f5', '#616161');
+  setFlowNode(sheet, 'E20:H22', 'Responded', responded, total, '#e8f5e9', '#1b5e20');
 
-  dashboard.getRange('I29:L42')
+  sheet.getRange('A4:H22')
     .setHorizontalAlignment('center')
     .setVerticalAlignment('middle')
     .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
-  dashboard.setRowHeights(29, 14, 31);
 }
 
 function statusCountFormula(app, statusColumn, status) {
@@ -662,7 +899,7 @@ function statusCountFormula(app, statusColumn, status) {
 function setFlowNode(sheet, rangeA1, label, countFormula, totalFormula, background, fontColor) {
   const range = sheet.getRange(rangeA1);
   range.merge();
-  range.setFormula(`="${label}"&CHAR(10)&${countFormula}&" ("&TEXT(IFERROR(${countFormula}/${totalFormula},0),"0%")&")"`);
+  range.setFormula(`="${label}"&CHAR(10)&(${countFormula})&" ("&TEXT(IFERROR((${countFormula})/(${totalFormula}),0),"0%")&")"`);
   range
     .setBackground(background)
     .setFontColor(fontColor)
@@ -1450,7 +1687,7 @@ function getAuditSheet(name, headers) {
 
 function showNeedsReview() {
   const sheet = getTrackerSheet();
-  const filter = sheet.getFilter() || sheet.getRange(1, 1, sheet.getMaxRows(), HEADERS.length).createFilter();
+  const filter = sheet.getFilter() || sheet.getRange(1, 1, trackerTemplateRowCount(sheet), HEADERS.length).createFilter();
   const criteria = SpreadsheetApp.newFilterCriteria().whenTextEqualTo('Yes').build();
   filter.setColumnFilterCriteria(columnIndex('Needs Review'), criteria);
 }
@@ -1647,7 +1884,7 @@ function applyApplicationDateFormulaFilter(formula) {
 }
 
 function ensureTrackerFilter(sheet) {
-  return sheet.getFilter() || sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 2), HEADERS.length).createFilter();
+  return sheet.getFilter() || sheet.getRange(1, 1, trackerTemplateRowCount(sheet), HEADERS.length).createFilter();
 }
 
 function startOfDay(date) {
@@ -1680,11 +1917,17 @@ function dateFormulaLiteral(date) {
 function extractJobPosting(url, page, progress) {
   const metadata = page.metadata || {};
   const directExtraction = metadata.sourceExtraction;
-  if (directExtraction && directExtraction.company && directExtraction.role && directExtraction.confidence >= 0.9) {
+  if (directExtraction && directExtraction.company && directExtraction.role && directExtraction.location && directExtraction.confidence >= 0.9) {
     if (progress) progress(90, 'Using structured job data');
     return Object.assign({}, directExtraction, {
       company: normalizeExtractedCompany(url, directExtraction.company)
     });
+  }
+
+  const fallback = fallbackJobExtraction(url, page);
+  if (isStrongLocalJobExtraction(fallback)) {
+    if (progress) progress(88, 'Using local parser');
+    return fallback;
   }
 
   const prompt = [
@@ -1703,7 +1946,6 @@ function extractJobPosting(url, page, progress) {
 
   if (progress) progress(75, 'Asking AI for uncertain fields');
   const ai = callOpenAIJson(prompt, jobPostingSchema());
-  const fallback = fallbackJobExtraction(url, page);
   if (ai) {
     if (progress) progress(88, 'Checking extracted data');
     const company = normalizeExtractedCompany(url, ai.company || fallback.company);
@@ -1720,6 +1962,17 @@ function extractJobPosting(url, page, progress) {
 
   if (progress) progress(88, 'Using local fallback parser');
   return fallback;
+}
+
+function isStrongLocalJobExtraction(extraction) {
+  return Boolean(
+    extraction &&
+    extraction.company &&
+    extraction.role &&
+    extraction.location &&
+    !extraction.needsReview &&
+    Number(extraction.confidence || 0) >= 0.75
+  );
 }
 
 function fallbackJobExtraction(url, page) {
